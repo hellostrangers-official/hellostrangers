@@ -78,8 +78,8 @@
           <p id="st-users" class="font-display text-2xl font-black mt-1">0</p>
         </div>
         <div class="glass rounded-2xl p-4">
-          <span class="text-[10px] uppercase font-bold text-emerald-300/80">Verified</span>
-          <p id="st-verified" class="font-display text-2xl font-black text-emerald-400 mt-1">0</p>
+          <span class="text-[10px] uppercase font-bold text-emerald-300/80">Revenue (INR)</span>
+          <p id="st-revenue" class="font-display text-2xl font-black text-emerald-400 mt-1">₹0</p>
         </div>
         <div class="glass rounded-2xl p-4">
           <span class="text-[10px] uppercase font-bold text-pink-300/80">Matches</span>
@@ -91,9 +91,13 @@
         </div>
       </div>
 
-      <!-- CALL RATES & ANNOUNCEMENT -->
+      <!-- RAZORPAY GATEWAY, CALL RATES & ANNOUNCEMENT -->
       <div class="glass rounded-3xl p-5 space-y-3">
-        <h2 class="text-xs font-black uppercase tracking-wider text-violet-300">⚙️ Call Pricing & Global Banner</h2>
+        <h2 class="text-xs font-black uppercase tracking-wider text-violet-300">💳 Payment Gateway & Call Pricing</h2>
+        <div>
+          <label class="text-[11px] font-bold text-emerald-300">Razorpay Key ID (Supports PhonePe, Google Pay, Paytm, Card)</label>
+          <input id="set-rzp" type="text" placeholder="rzp_live_xxxxxxxxxxxx or rzp_test_xxxxxxxxxxxx" class="w-full mt-1 bg-black/40 border border-emerald-400/30 rounded-xl px-3.5 py-2.5 text-sm text-white" />
+        </div>
         <div class="grid grid-cols-2 gap-3">
           <div>
             <label class="text-[11px] font-bold text-purple-200/70">Voice Call (Coins/min)</label>
@@ -108,7 +112,13 @@
           <label class="text-[11px] font-bold text-purple-200/70">App Announcement Banner</label>
           <input id="set-banner" type="text" placeholder="Leave empty to hide banner" class="w-full mt-1 bg-black/40 border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white" />
         </div>
-        <button onclick="saveSettings()" class="w-full py-3 rounded-xl brand-grad text-xs font-extrabold shadow-lg">Save Settings</button>
+        <button onclick="saveSettings()" class="w-full py-3 rounded-xl brand-grad text-xs font-extrabold shadow-lg">Save Payment & App Settings</button>
+      </div>
+
+      <!-- RECENT AUTO PAYMENTS -->
+      <div class="space-y-2.5">
+        <h2 class="text-xs font-black uppercase tracking-wider text-emerald-300">💰 Recent Automatic Payments</h2>
+        <div id="tx-container" class="space-y-2"></div>
       </div>
 
       <!-- USER DIRECTORY -->
@@ -137,7 +147,6 @@
 </div>
 
 <script>
-  // CHANGE THIS TO YOUR ADMIN EMAIL SO ONLY YOU CAN ACCESS THIS PAGE
   const ALLOWED_ADMIN_EMAIL = "emong5988@gmail.com";
 
   const SUPABASE_URL = "https://bivfystpyarylfwgdgnm.supabase.co";
@@ -209,22 +218,43 @@
   }
 
   async function loadDashboardData() {
-    const [{ data: users }, { count: matchCount }, { data: settings }] = await Promise.all([
+    const [{ data: users }, { count: matchCount }, { data: settings }, { data: txs }] = await Promise.all([
       sb.from("profiles").select("*").order("name", { ascending: true }),
       sb.from("matches").select("*", { count: "exact", head: true }),
-      sb.from("app_settings").select("*").eq("id", 1).maybeSingle()
+      sb.from("app_settings").select("*").eq("id", 1).maybeSingle(),
+      sb.from("transactions").select("*").order("created_at", { ascending: false }).limit(20)
     ]);
 
     usersList = users || [];
+    const txList = txs || [];
+    const totalRev = txList.reduce((s, t) => s + (t.amount_inr || 0), 0);
+
     document.getElementById("st-users").textContent = usersList.length;
-    document.getElementById("st-verified").textContent = usersList.filter(u => u.is_verified).length;
+    document.getElementById("st-revenue").textContent = `₹${totalRev}`;
     document.getElementById("st-matches").textContent = matchCount || 0;
     document.getElementById("st-coins").textContent = usersList.reduce((s, u) => s + (u.coins || 0), 0);
 
     if (settings) {
+      document.getElementById("set-rzp").value = settings.razorpay_key || "";
       document.getElementById("set-voice").value = settings.voice_rate || 10;
       document.getElementById("set-video").value = settings.video_rate || 25;
       document.getElementById("set-banner").value = settings.announcement || "";
+    }
+
+    const txBox = document.getElementById("tx-container");
+    if (txList.length === 0) {
+      txBox.innerHTML = `<p class="text-xs text-purple-200/50">No payments yet.</p>`;
+    } else {
+      txBox.innerHTML = txList.map(t => `
+        <div class="glass rounded-2xl p-3 flex items-center justify-between text-xs">
+          <div>
+            <span class="font-extrabold text-white">${t.user_name || 'User'}</span>
+            <span class="text-emerald-400 font-bold ml-1.5">+${t.coins_added} 🪙</span>
+            <p class="text-[10px] text-purple-200/50">ID: ${t.payment_id}</p>
+          </div>
+          <span class="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 font-black">₹${t.amount_inr}</span>
+        </div>
+      `).join("");
     }
 
     renderUsers();
@@ -298,12 +328,13 @@
   }
 
   async function saveSettings() {
+    const razorpay_key = document.getElementById("set-rzp").value.trim();
     const voice_rate = parseInt(document.getElementById("set-voice").value) || 10;
     const video_rate = parseInt(document.getElementById("set-video").value) || 25;
     const announcement = document.getElementById("set-banner").value.trim();
 
-    await sb.from("app_settings").upsert({ id: 1, voice_rate, video_rate, announcement });
-    showToast("Settings saved & live on app!");
+    await sb.from("app_settings").upsert({ id: 1, razorpay_key, voice_rate, video_rate, announcement });
+    showToast("Payment & App settings saved!");
   }
 
   (async function init() {
